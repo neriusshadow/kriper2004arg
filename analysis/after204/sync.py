@@ -1,7 +1,6 @@
-"""Синхронизация видео 2021 года, «0 0» и «конца». Требуются FFmpeg, NumPy и Pillow."""
+"""Сравнение длительности и звука «0 0» и «конца». Требуются FFmpeg и NumPy."""
 from pathlib import Path
 import numpy as np
-from PIL import Image,ImageDraw,ImageFont
 import json,sys,subprocess,hashlib
 out=Path(__file__).resolve().parent
 root=Path(sys.argv[1])
@@ -11,7 +10,7 @@ def decode(path,sr=48000):
     return np.frombuffer(b,dtype='<f4').reshape(-1,2).astype('float64')
 
 sr=8000
-sound={'2021':root/'ta4fz07gVEs.sync.webm','first':root/'LXYMa45krME.sync.webm','end':root/'mPEs-TdmdQk.webm'}
+sound={'first':root/'LXYMa45krME.sync.webm','end':root/'mPEs-TdmdQk.webm'}
 aud={k:decode(v,sr).mean(1) for k,v in sound.items()}
 def corr(u,v):
     return float(np.corrcoef(u,v)[0,1])
@@ -59,7 +58,7 @@ def clipn(f):
 def print_match(a,t):
     y=a[round(t*sr):round((t+1.94)*sr)]
     record={}
-    for name in ['first','2021','end']:
+    for name in ['first','end']:
         z=matches(y,aud[name])
         best=int(abs(z).argmax())
         high=np.flatnonzero(z>.9)
@@ -77,40 +76,7 @@ def cuts(x):
     loc=np.flatnonzero((delta>=12)&(delta>=np.r_[0,delta[:-1]])&(delta>=np.r_[delta[1:],0]))+1
     return loc
 
-from io import BytesIO
-def frame(path,n):
-    raw=subprocess.check_output([ff,'-v','error','-i',str(path),'-vf',f'select=eq(n\\,{n})','-frames:v','1','-c:v','png','-f','image2pipe','-'])
-    return Image.open(BytesIO(raw)).convert('RGB')
-
-video={'2021':root/'ta4fz07gVEs.sync.mp4','first':root/'LXYMa45krME.tgcheck.mp4','end':root/'mPEs-TdmdQk.mp4'}
-
-def figure(data):
-    page=Image.new('RGB',(1416,1186),'#0c182b')
-    d=ImageDraw.Draw(page)
-    teal,amber,white,grey='#76ead2','#ffcf7e','#f2f6fd','#b4c6de'
-    def label(x,y,t,size,color=white,bold=False,anchor='lm'):
-        for name in (['segoeuib.ttf','DejaVuSans-Bold.ttf'] if bold else ['segoeui.ttf','DejaVuSans.ttf']):
-            try:face=ImageFont.truetype(name,size);break
-            except OSError:pass
-        assert d.textbbox((x,y),t,font=face,anchor=anchor)[2]<1416,t
-        d.text((x,y),t,font=face,fill=color,anchor=anchor)
-    label(44,40,'КРИПЕР 2004    /    ЧТО ПРОИСХОДИТ НА 2:04',20,teal,True)
-    label(44,98,'На одном канале, с разницей в пять лет',41,white,True)
-    label(44,161,'26 марта 2021 года    /    12 кадров в секунду',23,teal,True)
-    label(729,161,'16 декабря 2026 года    /    30 кадров в секунду',23,teal,True)
-    for i,(tag,fps) in enumerate([('2021',12),('first',30)]):
-        for j,k in enumerate([-1,0]):
-            x=44+i*684
-            y=197+j*430
-            im=frame(video[tag],124*fps+k)
-            page.paste(im,(x,y))
-            stamp='2:04,000' if j else ('2:03,917' if not i else '2:03,967')
-            label(x,y+385,stamp,22,amber,True)
-            label(x+133,y+385,'Кадр '+str(124*fps+k),21,grey)
-    label(44,1064,'В старом ролике прямо на 2:04 появляется лицо из камней. В «0 0» автомат уже на экране.',25,white,True)
-    label(44,1113,'Слева и справа взяты две пары соседних кадров. Номера отсчитываются с нуля.',22,grey)
-    label(44,1152,'Видеопотоки длятся 141,167 и 142,000 секунды. Разница — 0,833 секунды.',22,grey)
-    page.save(out/'at124.jpg',quality=94,subsampling=0)
+video={'first':root/'LXYMa45krME.tgcheck.mp4','end':root/'mPEs-TdmdQk.mp4'}
 
 def main():
     data=dict(videos={},sound={},comparisons={},templates={})
@@ -120,8 +86,7 @@ def main():
         v.update(file=path.name,sha256=digest(path))
         v['changes_seconds']=(cuts(shrink(path))/v['fps']).round(5).tolist()
         data['sound'][k]=dict(file=sound[k].name,sha256=digest(sound[k]),seconds=len(aud[k])/sr)
-    for x,y in [('2021','first'),('2021','end'),('first','end')]:
-        data['comparisons'][x+'_'+y]=pairs(aud[x],aud[y])
+    data['comparisons']['first_end']=pairs(aud['first'],aud['end'])
     for key,offset in [('no',15.2),('yes',44.82)]:
         data['templates'][key]=print_match(aud['first'],offset)
     events=sorted((r['second'],key) for key in data['templates'] for r in data['templates'][key]['first']['hits'])
@@ -130,5 +95,4 @@ def main():
     data['yes_positions']=[i+1 for i,(_,k) in enumerate(events) if k=='yes']
     print(data['yes_positions'],data['comparisons'])
     (out/'sync.json').write_text(json.dumps(data,indent=2)+'\n',encoding='utf-8')
-    figure(data)
 if __name__=='__main__':main()
